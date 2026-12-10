@@ -141,19 +141,27 @@
         "branch": "main",
         "replacements": [
             {
-                "search": "return \"python3\"",
-                "replace": "return \"mpv-python\""
-            },
-            {
-                "search": "local correction_overlay = require(\"correction_overlay\")",
-                "replace": "package.path = package.path .. \";\" .. mp.command_native({\"expand-path\", \"~~/script-modules/?.lua\"})\nlocal correction_overlay = require(\"correction_overlay\")"
+                "search": "local config = require(\"lua.config\")",
+                "replace": "package.path = (debug.getinfo(1, \"S\").source:match(\"^@?(.*[/\\\\])\") or \"./\") .. \"?.lua;\" .. package.path\nlocal config = require(\"lua.config\")"
             }
         ]
     },
     {
         "git": "https://github.com/AzuredBlue/mpv-anilist-updater",
-        "whitelist": "anilistUpdater.py",
-        "dest": "~~/scripts/utils/tracking/anilistUpdater/anilistUpdater.py",
+        "whitelist": "lua/",
+        "dest": "~~/scripts/utils/tracking/anilistUpdater",
+        "branch": "main",
+        "replacements": [
+            {
+                "search": "{ { \"python3\" } }",
+                "replace": "{ { \"mpv-python\" } }"
+            }
+        ]
+    },
+    {
+        "git": "https://github.com/AzuredBlue/mpv-anilist-updater",
+        "whitelist": "anilistUpdater.py|anilist_updater/",
+        "dest": "~~/scripts/utils/tracking/anilistUpdater",
         "branch": "main"
     },
     {
@@ -370,11 +378,5 @@
                 "replace": "elseif #dir == 0 or path:match(\"^https?://\") or path:match(\"^magnet:\") then"
             }
         ]
-    },
-    {
-        "git": "https://github.com/AzuredBlue/mpv-anilist-updater",
-        "whitelist": "correction_overlay.lua",
-        "dest": "~~/script-modules/correction_overlay.lua",
-        "branch": "main"
     }
 ]

@@ -163,13 +163,25 @@ function update(info)
     local repo_dir_name = info.git:gsub("[^%w]", "_")
     local repo_dir = cache_base .. "/" .. repo_dir_name
     
+    local fetch_ok = false
     local f_test = io.open(repo_dir .. "/HEAD", "r")
     if f_test then
         f_test:close()
-        run({"git", "--git-dir="..repo_dir, "fetch", "--depth=1", "--filter=blob:none", "origin", info.branch..":"..info.branch})
+        local res = run({"git", "--git-dir="..repo_dir, "fetch", "--depth=1", "--filter=blob:none", "origin", "+"..info.branch..":"..info.branch})
+        fetch_ok = res ~= nil and res.status == 0
+        if not fetch_ok then
+            msg.warn("Failed to fetch " .. info.git .. " (" .. info.branch .. "); keeping existing files")
+        end
     else
-        run({"git", "clone", "--bare", "--depth=1", "--filter=blob:none", "--single-branch", "--branch="..info.branch, info.git, repo_dir})
-        run({"git", "--git-dir="..repo_dir, "fetch", "--depth=1", "--filter=blob:none", "origin", info.branch..":"..info.branch})
+        local clone_res = run({"git", "clone", "--bare", "--depth=1", "--filter=blob:none", "--single-branch", "--branch="..info.branch, info.git, repo_dir})
+        if clone_res and clone_res.status == 0 then
+            local res = run({"git", "--git-dir="..repo_dir, "fetch", "--depth=1", "--filter=blob:none", "origin", "+"..info.branch..":"..info.branch})
+            fetch_ok = res ~= nil and res.status == 0
+        end
+        if not fetch_ok then
+            msg.warn("Failed to clone " .. info.git .. " (" .. info.branch .. ")")
+            return 0
+        end
     end
     
     local files = {}
@@ -190,18 +202,6 @@ function update(info)
     end
     
     for _, file in ipairs(files) do
-        local c = string.match(run({"git", "--git-dir="..repo_dir, "--no-pager", "show", info.branch..":"..file}).stdout, "(.-)[\r\n]?$")
-        
-        if info.replacements then
-            for _, rep in ipairs(info.replacements) do
-                if rep.search and rep.replace then
-                    local escaped_search = rep.search:gsub("([%-%.%+%[%]%(%)%$%^%%%?%*])", "%%%1")
-                    local escaped_replace = rep.replace:gsub("%%", "%%%%")
-                    c = c:gsub(escaped_search, escaped_replace)
-                end
-            end
-        end
-        
         local target_path = e_dest
         if is_dir then
             local out_file = file
@@ -217,41 +217,57 @@ function update(info)
             target_path = e_dest.."/"..(info.flatten_folders and out_file:match("[^/]+$") or out_file)
         end
         
-        local current_content = ""
-        local old_f = io.open(target_path, "r")
-        if old_f then
-            current_content = old_f:read("*all")
-            old_f:close()
-        end
-        
         table.insert(current_installed, to_relative(target_path))
         
-        local norm_c = (c or ""):gsub("\r\n", "\n")
-        local norm_curr = current_content:gsub("\r\n", "\n")
-        
-        if norm_c ~= norm_curr then
-            local tmp_old = os.tmpname()
-            local tmp_new = os.tmpname()
-            local f_old = io.open(tmp_old, "w")
-            if f_old then f_old:write(norm_curr); f_old:close() end
-            local f_new = io.open(tmp_new, "w")
-            if f_new then f_new:write(norm_c); f_new:close() end
+        if fetch_ok then
+            local c = run({"git", "--git-dir="..repo_dir, "--no-pager", "show", info.branch..":"..file}).stdout or ""
             
-            local diff_out = run({"diff", "-u", tmp_old, tmp_new}).stdout
-            if not diff_out or diff_out == "" then
-                diff_out = "(Diff unavailable. Contents changed.)"
+            if info.replacements and #info.replacements > 0 then
+                c = c:gsub("\r\n", "\n"):gsub("\r", "\n")
+                for _, rep in ipairs(info.replacements) do
+                    if rep.search and rep.replace then
+                        local escaped_search = rep.search:gsub("([%-%.%+%[%]%(%)%$%^%%%?%*])", "%%%1")
+                        local escaped_replace = rep.replace:gsub("%%", "%%%%")
+                        c = c:gsub(escaped_search, escaped_replace)
+                    end
+                end
             end
-            msg.info("Changes in " .. target_path .. ":\n" .. diff_out)
-            os.remove(tmp_old)
-            os.remove(tmp_new)
             
-            local f = io.open(target_path, "w")
-            if f then
-                f:write(c)
-                f:close()
-                updated_count = updated_count + 1
-            else
-                msg.error("Failed to write to " .. target_path)
+            local current_content = ""
+            local old_f = io.open(target_path, "rb")
+            if old_f then
+                current_content = old_f:read("*all") or ""
+                old_f:close()
+            end
+            
+            if c ~= current_content then
+                if not c:find("\0", 1, true) and not current_content:find("\0", 1, true) then
+                    local tmp_old = os.tmpname()
+                    local tmp_new = os.tmpname()
+                    local f_old = io.open(tmp_old, "wb")
+                    if f_old then f_old:write(current_content); f_old:close() end
+                    local f_new = io.open(tmp_new, "wb")
+                    if f_new then f_new:write(c); f_new:close() end
+                    
+                    local diff_out = run({"diff", "-u", tmp_old, tmp_new}).stdout
+                    if not diff_out or diff_out == "" then
+                        diff_out = "(Diff unavailable. Contents changed.)"
+                    end
+                    msg.info("Changes in " .. target_path .. ":\n" .. diff_out)
+                    os.remove(tmp_old)
+                    os.remove(tmp_new)
+                else
+                    msg.info("Updated binary file " .. target_path)
+                end
+                
+                local f = io.open(target_path, "wb")
+                if f then
+                    f:write(c)
+                    f:close()
+                    updated_count = updated_count + 1
+                else
+                    msg.error("Failed to write to " .. target_path)
+                end
             end
         end
         
@@ -336,14 +352,24 @@ function update_all()
             end
         end
 
-        -- Save new installed list
-        local f_out = io.open(installed_path, "w")
-        if f_out then
-            local j_out = utils.format_json(current_installed)
-            if j_out then
+        -- Save new installed list (matching Python json.dump(..., indent=2))
+        local lines = {}
+        for _, path in ipairs(current_installed) do
+            table.insert(lines, "  " .. utils.format_json(path))
+        end
+        local j_out = #lines > 0 and ("[\n" .. table.concat(lines, ",\n") .. "\n]") or "[]"
+        local prev_inst = ""
+        local f_prev = io.open(installed_path, "rb")
+        if f_prev then
+            prev_inst = f_prev:read("*all") or ""
+            f_prev:close()
+        end
+        if j_out ~= prev_inst then
+            local f_out = io.open(installed_path, "wb")
+            if f_out then
                 f_out:write(j_out)
+                f_out:close()
             end
-            f_out:close()
         end
     end
     

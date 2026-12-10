@@ -1,4 +1,5 @@
 local msg = require("mp.msg")
+package.path = (debug.getinfo(1, "S").source:match("^@?(.*[/\\])") or "./") .. "?.lua;" .. package.path
 local config = require("lua.config")
 local backend = require("lua.backend")
 local overlay = require("lua.overlay")
