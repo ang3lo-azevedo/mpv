@@ -135,7 +135,7 @@ local opts = {
 
 -- Shader presets (from original mpv.conf comments)
 local SHADER_PRESETS = {
-    optimized = "~~/shaders/denoise1.glsl:~~/shaders/Anime4K_Clamp_Highlights.glsl:~~/shaders/Anime4K_Restore_CNN_M.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_M.glsl:~~/shaders/Anime4K_AutoDownscalePre_x2.glsl:~~/shaders/Anime4K_AutoDownscalePre_x4.glsl:~~/shaders/Anime4K_Upscale_Denoise_CNN_x2_M.glsl:~~/shaders/Anime4K_Thin_Fast.glsl",
+    optimized = "~~/shaders/denoise1.glsl:~~/shaders/Anime4K_Clamp_Highlights.glsl:~~/shaders/Anime4K_Restore_CNN_M.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_M.glsl:~~/shaders/Anime4K_AutoDownscalePre_x2.glsl:~~/shaders/Anime4K_AutoDownscalePre_x4.glsl:~~/shaders/Anime4K_Thin_Fast.glsl",
     fast = "~~/shaders/denoise1.glsl:~~/shaders/Anime4K_Clamp_Highlights.glsl:~~/shaders/Anime4K_Restore_CNN_M.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_M.glsl:~~/shaders/Anime4K_Restore_CNN_S.glsl:~~/shaders/Anime4K_AutoDownscalePre_x2.glsl:~~/shaders/Anime4K_AutoDownscalePre_x4.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_S.glsl:~~/shaders/Anime4K_Thin_HQ.glsl:~~/shaders/Anime4K_Thin_Fast.glsl:~~/shaders/Anime4K_Thin_VeryFast.glsl",
     hq = "~~/shaders/nlmeans.glsl:~~/shaders/Anime4K_Clamp_Highlights.glsl:~~/shaders/Anime4K_Restore_CNN_VL.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_VL.glsl:~~/shaders/Anime4K_Restore_CNN_M.glsl:~~/shaders/Anime4K_AutoDownscalePre_x2.glsl:~~/shaders/Anime4K_AutoDownscalePre_x4.glsl:~~/shaders/Anime4K_Upscale_CNN_x2_M.glsl:~~/shaders/Anime4K_Thin_HQ.glsl:~~/shaders/Anime4K_Thin_Fast.glsl:~~/shaders/Anime4K_Thin_VeryFast.glsl"
 }
@@ -146,17 +146,17 @@ local VF_FILTERS = {
     hqdn3d = '@HQDN3D_HIGH:lavfi=[hqdn3d=luma_spatial=5:chroma_spatial=5:luma_tmp=6:chroma_tmp=6]',
     bwdif = '@BWDIF:lavfi=[bwdif=mode=1:parity=auto:deint=all]',
     -- SVP interpolation (anime vs cinema)
-    svp_anime = '@SVP:vapoursynth="~~/vapoursynth/svp_anime.vpy":buffered-frames=8:concurrent-frames=16',
-    svp_cinema = '@SVP:vapoursynth="~~/vapoursynth/svp_cinema.vpy":buffered-frames=8:concurrent-frames=16'
+    svp_anime = '@SVP:vapoursynth="~~/vapoursynth/svp_anime.vpy":buffered-frames=4:concurrent-frames=8',
+    svp_cinema = '@SVP:vapoursynth="~~/vapoursynth/svp_cinema.vpy":buffered-frames=4:concurrent-frames=8'
 }
 
 -- Audio Presets (Audiophile / Non-Destructive)
 local AUDIO_FILTERS = {
     -- Night Mode: Aggressive bass cut (120Hz), highs tamed (10kHz), voice boost (+6dB @ 2kHz, Q=2)
-    NIGHT = "@NIGHT:lavfi=[highpass=f=120,lowpass=f=10000,equalizer=f=2000:width_type=q:width=2:g=6]",
+    NIGHT = "@NIGHT:lavfi=[volume=-3dB,highpass=f=120,lowpass=f=10000,equalizer=f=2000:width_type=q:width=2:g=6,alimiter=limit=0.95]",
     
     -- Voice Clarity: Strong intelligibility boost (+8dB @ 2kHz, +6dB @ 4kHz, Q=2)
-    VOICE = "@VOICE:lavfi=[highpass=f=80,equalizer=f=2000:width_type=q:width=2:g=8,equalizer=f=4000:width_type=q:width=2:g=6]"
+    VOICE = "@VOICE:lavfi=[volume=-4dB,highpass=f=80,equalizer=f=2000:width_type=q:width=2:g=8,equalizer=f=4000:width_type=q:width=2:g=6,alimiter=limit=0.95]"
 }
 
 -- Audio Cycle State
@@ -286,19 +286,20 @@ end
 
 -- Apply SVP sync engine policies (forces hwdec=auto-copy and real-time frame sync settings when active)
 local function apply_svp_sync_policy(active)
+    local has_dri = require("mp.utils").file_info("/dev/dri") ~= nil
     if active then
-        mp.set_property("hwdec", "auto-copy")
+        mp.set_property("hwdec", has_dri and "vaapi-copy" or "auto-copy")
         mp.set_property("hr-seek-framedrop", "no")
         mp.set_property("video-latency-hacks", "yes")
         mp.set_property("mc", "0")
         mp.set_property("autosync", "30")
         mp.set_property("vd-queue-enable", "yes")
-        mp.set_property("vd-queue-max-bytes", "1024MiB")
-        mp.set_property("vd-queue-max-samples", "120")
+        mp.set_property("vd-queue-max-bytes", "256MiB")
+        mp.set_property("vd-queue-max-samples", "48")
         mp.set_property("vd-queue-max-secs", "60")
-        log("SVP Engine Active: applied real-time sync & enlarged queue buffer (1024MiB / 120 samples)")
+        log("SVP Engine Active: applied real-time sync & enlarged queue buffer (256MiB / 48 samples)")
     else
-        mp.set_property("hwdec", "auto")
+        mp.set_property("hwdec", has_dri and "vaapi" or "auto")
         mp.set_property("hr-seek-framedrop", "yes")
         mp.set_property("video-latency-hacks", "no")
         mp.set_property("mc", "-1")
@@ -369,11 +370,12 @@ end
 
 -- Apply anime VF chain (composable: base filter + optional SVP)
 local function apply_anime_vf(is_legacy, svp_enabled)
-    local base_filter = is_legacy and VF_FILTERS.bwdif or VF_FILTERS.hqdn3d
-    
-    local base_name = is_legacy and "BWDIF" or "hqdn3d"
-    log("Appending VF Base: " .. base_name)
-    mp.commandv("vf", "append", base_filter)
+    if is_legacy then
+        log("Appending VF Base: BWDIF")
+        mp.commandv("vf", "append", VF_FILTERS.bwdif)
+    else
+        log("Skipping CPU hqdn3d (GPU shaders handle denoising)")
+    end
     
     if svp_enabled then
         log("Appending VF: SVP (Anime)")
@@ -493,6 +495,7 @@ mp.register_script_message("cycle-visual-profile", function()
     -- We can retrieve current passthrough state from metadata for logging transparency
     local is_hdr_passthrough = stremio_metadata and stremio_metadata.hdr_passthrough
     local icc_enabled = stremio_metadata and stremio_metadata.icc_profile
+    if icc_enabled == nil then icc_enabled = true end
     apply_visual_settings(current_visual_profile, icc_enabled, is_hdr_passthrough, true)
 end)
 
@@ -524,6 +527,26 @@ local function apply_audio_current()
 
     return osd_name
 end
+
+mp.register_script_message("toggle-svp", function()
+    local is_on = false
+    for _, f in ipairs(mp.get_property_native("vf") or {}) do
+        if f.enabled and (f.label == "SVP" or (f.name and f.name:find("vapoursynth", 1, true))) then
+            is_on = true
+            break
+        end
+    end
+    local label = state.is_anime and "SVP Anime" or "SVP Cinema"
+    if is_on then
+        mp.commandv("vf", "remove", "@SVP")
+        apply_svp_sync_policy(false)
+        mp.osd_message(label .. ": OFF", 3)
+    else
+        mp.commandv("vf", "append", state.is_anime and VF_FILTERS.svp_anime or VF_FILTERS.svp_cinema)
+        apply_svp_sync_policy(true)
+        mp.osd_message(label .. ": ON", 3)
+    end
+end)
 
 mp.register_script_message("cycle-audio-preset", function()
     -- Cycle Logic: OFF -> NIGHT -> VOICE -> OFF
@@ -572,9 +595,11 @@ function try_execute_profile()
     
     -- Extract video info
     local height = video_params.h
+    local is_4k = height and height >= 2000 or false -- [Local Override] Skip heavy CPU/CNN/SVP stack on 4K
     local is_interlaced = video_params.interlaced or false
     local is_hdr = detect_hdr(video_params)
     local filename = get_filename()
+    local media_title = mp.get_property("media-title") or ""
     
     -- The Decision Logic (Tiered Approach)
     local is_anime = false
@@ -589,7 +614,7 @@ function try_execute_profile()
 
     -- TIER 1: Known Anime Release Group
     if not is_anime then
-        local matched_group = matches_group(filename, opts.anime_release_groups)
+        local matched_group = matches_group(filename, opts.anime_release_groups) or matches_group(media_title, opts.anime_release_groups)
         if matched_group then
             is_anime = true
             detection_reason = "Release Group: " .. matched_group
@@ -597,9 +622,16 @@ function try_execute_profile()
         end
     end
 
+    -- TIER 1b: Known Anime Stream URL (e.g. One Pace URLs whose filename is RTS_1)
+    if not is_anime and (mp.get_property("path") or ""):lower():find("onepace", 1, true) then
+        is_anime = true
+        detection_reason = "URL match: One Pace"
+        log("TIER 1b MATCH: " .. detection_reason)
+    end
+
     -- ANTI-TIER: Block detection if from Known General Release Group
     if not is_anime then
-        local blocked_by = matches_group(filename, opts.general_release_groups)
+        local blocked_by = matches_group(filename, opts.general_release_groups) or matches_group(media_title, opts.general_release_groups)
         if blocked_by then
             log("ANTI-TIER: " .. blocked_by)
             detection_reason = "Default (General group: " .. blocked_by .. ")"
@@ -616,12 +648,14 @@ function try_execute_profile()
     local shader_preset = meta.shader_preset or "optimized"
     local color_profile = meta.color_profile or "original" -- [Local Override] Neutral default when no Stremio metadata
     local icc_profile_enabled = meta.icc_profile
-    local svp_enabled = true -- Use the VapourSynth/MVTools interpolation pipeline
+    if icc_profile_enabled == nil then icc_profile_enabled = true end
+    local svp_enabled = true -- Use the open-svpflow/MVTools interpolation pipeline
     if svp_enabled == nil then svp_enabled = true end
     local svp_global = meta.svp_global or false
     local target_peak = meta.target_peak or "auto"
     local vulkan_mode = meta.vulkan_mode or false
 
+    state.is_anime = is_anime
     local is_legacy_anime = is_anime and is_interlaced and height <= 576
     local should_run_global_svp = not is_anime and svp_enabled and svp_global
 
@@ -680,21 +714,32 @@ function try_execute_profile()
     
     apply_visual_settings(color_profile, icc_profile_enabled, is_passthrough_active, false)
     
+    local run_svp = false
     if is_anime then
-        if shader_preset ~= "none" then
-            apply_anime_shaders(shader_preset, is_legacy_anime, is_hdr and hdr_passthrough)
+        if is_4k then
+            log("4K detected: skipping Anime4K CNN shaders and hqdn3d, keeping SVP")
+            if svp_enabled then
+                mp.commandv("vf", "append", VF_FILTERS.svp_anime)
+                run_svp = true
+            end
+        else
+            if shader_preset ~= "none" then
+                apply_anime_shaders(shader_preset, is_legacy_anime, is_hdr and hdr_passthrough)
+            end
+            apply_anime_vf(is_legacy_anime, svp_enabled)
+            run_svp = true
         end
-        apply_anime_vf(is_legacy_anime, svp_enabled)
     elseif should_run_global_svp then
         log("Appending VF: Global SVP (Cinema)")
         mp.commandv("vf", "append", VF_FILTERS.svp_cinema)
+        run_svp = true
     end
 
     audio_state.mode = meta.audio_preset or "off"
     apply_audio_current()
     
     -- HWDEC & SVP Sync Engine Policy Application
-    apply_svp_sync_policy(is_anime or should_run_global_svp)
+    apply_svp_sync_policy(run_svp)
     
     -- OSD
     local show_osd = meta.osd_profile_messages

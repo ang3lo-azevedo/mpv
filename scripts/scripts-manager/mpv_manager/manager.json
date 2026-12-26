@@ -48,11 +48,23 @@
             },
             {
                 "search": "show-text \"SVP Frame Rate Conversion\" 3000",
-                "replace": "script-message show-svp-status \"SVP Cinema\"\nShift+F12\tvf toggle @SVP:vapoursynth=\"~~/vapoursynth/svp_anime.vpy\":buffered-frames=8:concurrent-frames=16 ; script-message show-svp-status \"SVP Anime\"\n\n# MPV Manager\nCtrl+Alt+u script-binding manager-update"
+                "replace": "script-message show-svp-status \"SVP Cinema\"\nShift+F12\tvf toggle @SVP:vapoursynth=\"~~/vapoursynth/svp_anime.vpy\":buffered-frames=4:concurrent-frames=8 ; script-message show-svp-status \"SVP Anime\"\n\n# MPV Manager\nCtrl+Alt+u script-binding manager-update"
+            },
+            {
+                "search": "F12\t        vf toggle @SVP:vapoursynth=\"~~/vapoursynth/svp_cinema.vpy\":buffered-frames=8:concurrent-frames=16 ; script-message show-svp-status \"SVP Cinema\"",
+                "replace": "F12\t        script-message toggle-svp"
+            },
+            {
+                "search": "buffered-frames=8:concurrent-frames=16",
+                "replace": "buffered-frames=4:concurrent-frames=8"
             },
             {
                 "search": "Ctrl+F4     set glsl-shaders \" \" ; show-text \"All Filters: OFF ❌\" 3000",
                 "replace": "Ctrl+F4     script-message clear-shaders"
+            },
+            {
+                "search": " ; ; show-text \"Anime Denoiser Filter:",
+                "replace": " ; show-text \"Anime Denoiser Filter:"
             },
             {
                 "search": "Ctrl+1\t\tno-osd change-list glsl-shaders toggle \"~~/shaders/Anime4K_Thin_VeryFast.glsl\" ; show-text \"Anime4K: Thin Lines (Very Fast) ${?glsl-shaders==~~/shaders/Anime4K_Thin_VeryFast.glsl:ON}${!glsl-shaders==~~/shaders/Anime4K_Thin_VeryFast.glsl:OFF} ⭐\" 3000\n\nCtrl+2\t\tno-osd change-list glsl-shaders toggle \"~~/shaders/Anime4K_Thin_Fast.glsl\" ; show-text \"Anime4K: Thin Lines (Fast) ${?glsl-shaders==~~/shaders/Anime4K_Thin_Fast.glsl:ON}${!glsl-shaders==~~/shaders/Anime4K_Thin_Fast.glsl:OFF} ⭐⭐\" 3000\n\nCtrl+3\t\tno-osd change-list glsl-shaders toggle \"~~/shaders/Anime4K_Thin_HQ.glsl\" ; show-text \"Anime4K: Thin Lines (HQ) ${?glsl-shaders==~~/shaders/Anime4K_Thin_HQ.glsl:ON}${!glsl-shaders==~~/shaders/Anime4K_Thin_HQ.glsl:OFF} ⭐⭐⭐\" 3000",
@@ -208,7 +220,7 @@
             },
             {
                 "search": "local svp_enabled = meta.svp_enabled",
-                "replace": "local svp_enabled = true -- Use the VapourSynth/MVTools interpolation pipeline"
+                "replace": "local svp_enabled = true -- Use the open-svpflow/MVTools interpolation pipeline"
             },
             {
                 "search": "vapoursynth=\"~~/svp_anime.vpy\"",
@@ -221,6 +233,86 @@
             {
                 "search": "mp.set_property(\"glsl-shaders\", \"\")   -- Clear all shaders",
                 "replace": "mp.set_property_native(\"glsl-shaders\", {})   -- Clear all shaders"
+            },
+            {
+                "search": "~~/shaders/Anime4K_Upscale_Denoise_CNN_x2_M.glsl:",
+                "replace": ""
+            },
+            {
+                "search": "buffered-frames=8:concurrent-frames=16",
+                "replace": "buffered-frames=4:concurrent-frames=8"
+            },
+            {
+                "search": "vd-queue-max-bytes\", \"1024MiB\"",
+                "replace": "vd-queue-max-bytes\", \"256MiB\""
+            },
+            {
+                "search": "vd-queue-max-samples\", \"120\"",
+                "replace": "vd-queue-max-samples\", \"48\""
+            },
+            {
+                "search": "(1024MiB / 120 samples)",
+                "replace": "(256MiB / 48 samples)"
+            },
+            {
+                "search": "NIGHT = \"@NIGHT:lavfi=[highpass=f=120,lowpass=f=10000,equalizer=f=2000:width_type=q:width=2:g=6]\",",
+                "replace": "NIGHT = \"@NIGHT:lavfi=[volume=-3dB,highpass=f=120,lowpass=f=10000,equalizer=f=2000:width_type=q:width=2:g=6,alimiter=limit=0.95]\","
+            },
+            {
+                "search": "VOICE = \"@VOICE:lavfi=[highpass=f=80,equalizer=f=2000:width_type=q:width=2:g=8,equalizer=f=4000:width_type=q:width=2:g=6]\"",
+                "replace": "VOICE = \"@VOICE:lavfi=[volume=-4dB,highpass=f=80,equalizer=f=2000:width_type=q:width=2:g=8,equalizer=f=4000:width_type=q:width=2:g=6,alimiter=limit=0.95]\""
+            },
+            {
+                "search": "local icc_enabled = stremio_metadata and stremio_metadata.icc_profile",
+                "replace": "local icc_enabled = stremio_metadata and stremio_metadata.icc_profile\n    if icc_enabled == nil then icc_enabled = true end"
+            },
+            {
+                "search": "local icc_profile_enabled = meta.icc_profile",
+                "replace": "local icc_profile_enabled = meta.icc_profile\n    if icc_profile_enabled == nil then icc_profile_enabled = true end"
+            },
+            {
+                "search": "local function apply_svp_sync_policy(active)\n    if active then\n        mp.set_property(\"hwdec\", \"auto-copy\")",
+                "replace": "local function apply_svp_sync_policy(active)\n    local has_dri = require(\"mp.utils\").file_info(\"/dev/dri\") ~= nil\n    if active then\n        mp.set_property(\"hwdec\", has_dri and \"vaapi-copy\" or \"auto-copy\")"
+            },
+            {
+                "search": "    else\n        mp.set_property(\"hwdec\", \"auto\")",
+                "replace": "    else\n        mp.set_property(\"hwdec\", has_dri and \"vaapi\" or \"auto\")"
+            },
+            {
+                "search": "local height = video_params.h",
+                "replace": "local height = video_params.h\n    local is_4k = height and height >= 2000 or false -- [Local Override] Skip heavy CPU/CNN/SVP stack on 4K"
+            },
+            {
+                "search": "local filename = get_filename()",
+                "replace": "local filename = get_filename()\n    local media_title = mp.get_property(\"media-title\") or \"\""
+            },
+            {
+                "search": "local matched_group = matches_group(filename, opts.anime_release_groups)",
+                "replace": "local matched_group = matches_group(filename, opts.anime_release_groups) or matches_group(media_title, opts.anime_release_groups)"
+            },
+            {
+                "search": "local blocked_by = matches_group(filename, opts.general_release_groups)",
+                "replace": "local blocked_by = matches_group(filename, opts.general_release_groups) or matches_group(media_title, opts.general_release_groups)"
+            },
+            {
+                "search": "    -- ANTI-TIER: Block detection if from Known General Release Group",
+                "replace": "    -- TIER 1b: Known Anime Stream URL (e.g. One Pace URLs whose filename is RTS_1)\n    if not is_anime and (mp.get_property(\"path\") or \"\"):lower():find(\"onepace\", 1, true) then\n        is_anime = true\n        detection_reason = \"URL match: One Pace\"\n        log(\"TIER 1b MATCH: \" .. detection_reason)\n    end\n\n    -- ANTI-TIER: Block detection if from Known General Release Group"
+            },
+            {
+                "search": "local is_legacy_anime = is_anime and is_interlaced and height <= 576",
+                "replace": "state.is_anime = is_anime\n    local is_legacy_anime = is_anime and is_interlaced and height <= 576"
+            },
+            {
+                "search": "local function apply_anime_vf(is_legacy, svp_enabled)\n    local base_filter = is_legacy and VF_FILTERS.bwdif or VF_FILTERS.hqdn3d\n    \n    local base_name = is_legacy and \"BWDIF\" or \"hqdn3d\"\n    log(\"Appending VF Base: \" .. base_name)\n    mp.commandv(\"vf\", \"append\", base_filter)",
+                "replace": "local function apply_anime_vf(is_legacy, svp_enabled)\n    if is_legacy then\n        log(\"Appending VF Base: BWDIF\")\n        mp.commandv(\"vf\", \"append\", VF_FILTERS.bwdif)\n    else\n        log(\"Skipping CPU hqdn3d (GPU shaders handle denoising)\")\n    end"
+            },
+            {
+                "search": "mp.register_script_message(\"cycle-audio-preset\", function()",
+                "replace": "mp.register_script_message(\"toggle-svp\", function()\n    local is_on = false\n    for _, f in ipairs(mp.get_property_native(\"vf\") or {}) do\n        if f.enabled and (f.label == \"SVP\" or (f.name and f.name:find(\"vapoursynth\", 1, true))) then\n            is_on = true\n            break\n        end\n    end\n    local label = state.is_anime and \"SVP Anime\" or \"SVP Cinema\"\n    if is_on then\n        mp.commandv(\"vf\", \"remove\", \"@SVP\")\n        apply_svp_sync_policy(false)\n        mp.osd_message(label .. \": OFF\", 3)\n    else\n        mp.commandv(\"vf\", \"append\", state.is_anime and VF_FILTERS.svp_anime or VF_FILTERS.svp_cinema)\n        apply_svp_sync_policy(true)\n        mp.osd_message(label .. \": ON\", 3)\n    end\nend)\n\nmp.register_script_message(\"cycle-audio-preset\", function()"
+            },
+            {
+                "search": "    if is_anime then\n        if shader_preset ~= \"none\" then\n            apply_anime_shaders(shader_preset, is_legacy_anime, is_hdr and hdr_passthrough)\n        end\n        apply_anime_vf(is_legacy_anime, svp_enabled)\n    elseif should_run_global_svp then\n        log(\"Appending VF: Global SVP (Cinema)\")\n        mp.commandv(\"vf\", \"append\", VF_FILTERS.svp_cinema)\n    end\n\n    audio_state.mode = meta.audio_preset or \"off\"\n    apply_audio_current()\n    \n    -- HWDEC & SVP Sync Engine Policy Application\n    apply_svp_sync_policy(is_anime or should_run_global_svp)",
+                "replace": "    local run_svp = false\n    if is_anime then\n        if is_4k then\n            log(\"4K detected: skipping Anime4K CNN shaders and hqdn3d, keeping SVP\")\n            if svp_enabled then\n                mp.commandv(\"vf\", \"append\", VF_FILTERS.svp_anime)\n                run_svp = true\n            end\n        else\n            if shader_preset ~= \"none\" then\n                apply_anime_shaders(shader_preset, is_legacy_anime, is_hdr and hdr_passthrough)\n            end\n            apply_anime_vf(is_legacy_anime, svp_enabled)\n            run_svp = true\n        end\n    elseif should_run_global_svp then\n        log(\"Appending VF: Global SVP (Cinema)\")\n        mp.commandv(\"vf\", \"append\", VF_FILTERS.svp_cinema)\n        run_svp = true\n    end\n\n    audio_state.mode = meta.audio_preset or \"off\"\n    apply_audio_current()\n    \n    -- HWDEC & SVP Sync Engine Policy Application\n    apply_svp_sync_policy(run_svp)"
             }
         ]
     },
@@ -228,7 +320,13 @@
         "git": "https://github.com/allecsc/Stremio-Kai/",
         "whitelist": "reactive_vf_bypass.lua",
         "dest": "~~/scripts/utils/reactive_vf_bypass/reactive_vf_bypass.lua",
-        "branch": "main"
+        "branch": "main",
+        "replacements": [
+            {
+                "search": "local RESTORE_DELAY = 1.0",
+                "replace": "local RESTORE_DELAY = 0.35"
+            }
+        ]
     },
     {
         "git": "https://github.com/allecsc/Stremio-Kai/",
@@ -240,7 +338,13 @@
         "git": "https://github.com/allecsc/Stremio-Kai/",
         "whitelist": "smart-track-selector/main.lua",
         "dest": "~~/scripts/utils/smart-track-selector/smart-track-selector.lua",
-        "branch": "main"
+        "branch": "main",
+        "replacements": [
+            {
+                "search": "    debug_logging = true",
+                "replace": "    debug_logging = false"
+            }
+        ]
     },
     {
         "git": "https://github.com/davidde/mpv-autosub",
@@ -274,8 +378,68 @@
         "branch": "main",
         "replacements": [
             {
-                "search": "interpolate_svp(processed_clip, svp_params, target_fps)",
-                "replace": "interpolate_mvtools(clip, target_fps)"
+                "search": "core = vs.core",
+                "replace": "core = vs.core\n_svp_plugin_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'svp-plugins'))\nfor _ns, _candidates in (\n    ('svp1', ('libsvpflow1_vs.so', 'svpflow1_vs.dll', 'libsvpflow1_vs.dylib')),\n    ('svp2', ('libsvpflow2_vs.so', 'svpflow2_vs.dll', 'libsvpflow2_vs.dylib')),\n):\n    if not hasattr(core, _ns):\n        for _plugin in _candidates:\n            _plugin_path = os.path.join(_svp_plugin_dir, _plugin)\n            if os.path.isfile(_plugin_path):\n                try:\n                    core.std.LoadPlugin(path=_plugin_path)\n                    break\n                except Exception as _e:\n                    print(f\"[svp_anime] failed to load {_plugin_path}: {_e!r}\", file=sys.stderr, flush=True)"
+            },
+            {
+                "search": "if abs(src_fps - 23.810) < 0.01:\n    src_fps = 23.976",
+                "replace": "if abs(src_fps - 23.810) < 0.01:\n    src_fps = 23.976\nsrc_fps_frac = Fraction(src_fps).limit_denominator(1001)\nclip = core.std.AssumeFPS(clip, fpsnum=src_fps_frac.numerator, fpsden=src_fps_frac.denominator)"
+            },
+            {
+                "search": "def interpolate_svp(clip, params, target_fps):\n    \"\"\"SVP interpolation with explicit memory cleanup.\"\"\"\n\n    fps_num = int(target_fps * 10000); fps_den = 10000\n    smoothfps_params = (\"{rate:{num:\" + str(fps_num) + \",den:\" + str(fps_den) + \",abs:true}, algo:\" + str(params['algo']) + \",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false}\")",
+                "replace": "def get_svp_gpuid():\n    import re, subprocess\n    target = os.environ.get('SVP_GPU_VENDOR', '').strip().lower()\n    if not target:\n        return 0\n    try:\n        out = subprocess.check_output(['clinfo', '-l'], text=True, stderr=subprocess.DEVNULL)\n    except Exception:\n        return 0\n    plat = None\n    for line in out.splitlines():\n        m_plat = re.match(r'^Platform #(\\d+):\\s*(.*)$', line)\n        if m_plat:\n            plat = int(m_plat.group(1)) if target in m_plat.group(2).lower() else None\n            continue\n        if plat is not None:\n            m_dev = re.search(r'Device #(\\d+):', line)\n            if m_dev:\n                return (plat + 1) * 10 + (int(m_dev.group(1)) + 1)\n    return 0\n\ndef interpolate_svp(clip, params, target_fps, out_clip=None):\n    \"\"\"SVP interpolation with explicit memory cleanup.\"\"\"\n\n    target_clip = out_clip if out_clip is not None else clip\n    fps_num = int(target_fps * 10000); fps_den = 10000\n    gpuid = get_svp_gpuid()\n    if gpuid:\n        print(f\"[svp_anime] using OpenCL gpuid={gpuid} ({os.environ.get('SVP_GPU_VENDOR', '')})\", file=sys.stderr, flush=True)\n    smoothfps_params = (\"{gpuid:\" + str(gpuid) + \",rate:{num:\" + str(fps_num) + \",den:\" + str(fps_den) + \",abs:true}, algo:\" + str(params['algo']) + \",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false,fast:true}\")"
+            },
+            {
+                "search": "'super': \"{pel:1,scale:{up:0},gpu:1,full:false,rc:false}\",\n            'analyse': \"{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:200}]}\",",
+                "replace": "'super': \"{pel:1,scale:{up:0},gpu:1,full:false,rc:false,fast:true}\",\n            'analyse': \"{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:200}],fast:true}\","
+            },
+            {
+                "search": "'super': \"{pel:1,scale:{up:2},gpu:1,full:false,rc:false}\",\n            'analyse': \"{block:{w:\" + str(block_size) + \",overlap:1},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:220}]}\",",
+                "replace": "'super': \"{pel:1,scale:{up:2},gpu:1,full:false,rc:false,fast:true}\",\n            'analyse': \"{block:{w:\" + str(block_size) + \",overlap:1},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:220}],fast:true}\","
+            },
+            {
+                "search": "            result = interpolate_svp(processed_clip, svp_params, target_fps)",
+                "replace": "            out_clip = clip if clip.format.id in (vs.YUV420P10, vs.YUV420P16) else processed_clip\n            result = interpolate_svp(processed_clip, svp_params, target_fps, out_clip=out_clip)"
+            },
+            {
+                "search": "    super_clip = None; vectors = None; smooth = None\n    try:\n        super_clip = core.svp1.Super(clip, params['super'])\n        vectors = core.svp1.Analyse(super_clip[\"clip\"], super_clip[\"data\"], clip, params['analyse'])\n        smooth = core.svp2.SmoothFps(clip, super_clip[\"clip\"], super_clip[\"data\"], vectors[\"clip\"], vectors[\"data\"], smoothfps_params, src=clip, fps=src_fps)\n        smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)\n        smooth = core.std.SetFrameProp(smooth, prop=\"_InterpolationMethod\", data=\"SVP4\")\n        return smooth\n    finally:\n        if super_clip is not None: del super_clip\n        if vectors is not None: del vectors\n        if smooth is not None: smooth = None\n        gc.collect(generation=2)  # Major GC for deep cleanup\n        force_memory_cleanup()",
+                "replace": "    def _run_svp(super_str, analyse_str):\n        super_clip = None; vectors = None; smooth = None\n        try:\n            super_clip = core.svp1.Super(clip, super_str)\n            vectors = core.svp1.Analyse(super_clip[\"clip\"], super_clip[\"data\"], clip, analyse_str)\n            smooth = core.svp2.SmoothFps(target_clip, super_clip[\"clip\"], super_clip[\"data\"], vectors[\"clip\"], vectors[\"data\"], smoothfps_params, src=target_clip, fps=src_fps)\n            smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)\n            smooth = core.std.SetFrameProp(smooth, prop=\"_InterpolationMethod\", data=\"SVP4\")\n            return smooth\n        finally:\n            if super_clip is not None: del super_clip\n            if vectors is not None: del vectors\n            if smooth is not None: smooth = None\n            gc.collect(generation=2)  # Major GC for deep cleanup\n            force_memory_cleanup()\n\n    try:\n        return _run_svp(params['super'], params['analyse'])\n    except Exception as e:\n        print(f\"[svp_anime] GPU init failed ({e!r}), retrying SVP on CPU\", file=sys.stderr, flush=True)\n        cpu_super = params['super'].replace(\"gpu:1\", \"gpu:0\")\n        cpu_analyse = params['analyse'].replace(\"overlap:1\", \"overlap:2\")\n        return _run_svp(cpu_super, cpu_analyse)"
+            },
+            {
+                "search": "2048",
+                "replace": "512"
+            },
+            {
+                "search": "first_frame = clip.get_frame(0)",
+                "replace": "first_frame = None # mpv forbids get_frame during init"
+            },
+            {
+                "search": "matrix_in = first_frame.props.get('_Matrix', 1)",
+                "replace": "matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1"
+            },
+            {
+                "search": "range_in = first_frame.props.get('_ColorRange', 1)",
+                "replace": "range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1"
+            },
+            {
+                "search": "mp.msg.warn(",
+                "replace": "print("
+            },
+            {
+                "search": "matrix_s=\"1\"",
+                "replace": "matrix_s=\"709\""
+            },
+            {
+                "search": "        except Exception as e:\n            try:",
+                "replace": "        except Exception as e:\n            print(\"[svp_anime] try1 failed:\", repr(e), file=sys.stderr, flush=True)\n            try:"
+            },
+            {
+                "search": "            except Exception as e2:\n                try:",
+                "replace": "            except Exception as e2:\n                print(\"[svp_anime] fallback2 failed:\", repr(e2), file=sys.stderr, flush=True)\n                try:"
+            },
+            {
+                "search": "                except Exception as e3:\n                    current_method",
+                "replace": "                except Exception as e3:\n                    print(\"[svp_anime] fallback3 failed:\", repr(e3), file=sys.stderr, flush=True)\n                    current_method"
             }
         ]
     },
@@ -300,7 +464,7 @@
             },
             {
                 "search": "log-file=LOG.txt",
-                "replace": "log-file=~~/LOG.txt\nsave-position-on-quit=yes\nwrite-filename-in-watch-later-config=yes"
+                "replace": "#log-file=~~/LOG.txt\nsave-position-on-quit=yes\nwrite-filename-in-watch-later-config=yes\nwatch-later-options-remove=vf,glsl-shaders"
             },
             {
                 "search": "stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5",
@@ -325,6 +489,18 @@
             {
                 "search": "stream-buffer-size=128MiB",
                 "replace": "stream-buffer-size=16MiB"
+            },
+            {
+                "search": "osd-bar=no",
+                "replace": "osd-bar=no\nosc=no"
+            },
+            {
+                "search": "sub-font='Nata Sans'\nsub-font-size=48\nsub-bold=yes\nsub-border-size=0.5\nsub-shadow-offset=1.3\nsub-margin-y=0\n",
+                "replace": "# Subtitle style lives in conf/subtitles/netflix-subtitles/netflix-subtitles.conf\n"
+            },
+            {
+                "search": "gpu-api=auto",
+                "replace": "gpu-api=vulkan\nhwdec=vaapi"
             }
         ]
     },
@@ -336,8 +512,68 @@
         "branch": "main",
         "replacements": [
             {
-                "search": "interpolate_svp(processed_clip, svp_params, target_fps)",
-                "replace": "interpolate_mvtools(clip, target_fps)"
+                "search": "core = vs.core",
+                "replace": "core = vs.core\n_svp_plugin_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'svp-plugins'))\nfor _ns, _candidates in (\n    ('svp1', ('libsvpflow1_vs.so', 'svpflow1_vs.dll', 'libsvpflow1_vs.dylib')),\n    ('svp2', ('libsvpflow2_vs.so', 'svpflow2_vs.dll', 'libsvpflow2_vs.dylib')),\n):\n    if not hasattr(core, _ns):\n        for _plugin in _candidates:\n            _plugin_path = os.path.join(_svp_plugin_dir, _plugin)\n            if os.path.isfile(_plugin_path):\n                try:\n                    core.std.LoadPlugin(path=_plugin_path)\n                    break\n                except Exception as _e:\n                    print(f\"[svp_cinema] failed to load {_plugin_path}: {_e!r}\", file=sys.stderr, flush=True)"
+            },
+            {
+                "search": "if abs(src_fps - 23.810) < 0.01:\n    src_fps = 23.976",
+                "replace": "if abs(src_fps - 23.810) < 0.01:\n    src_fps = 23.976\nsrc_fps_frac = Fraction(src_fps).limit_denominator(1001)\nclip = core.std.AssumeFPS(clip, fpsnum=src_fps_frac.numerator, fpsden=src_fps_frac.denominator)"
+            },
+            {
+                "search": "def interpolate_svp(clip, params, target_fps):\n    \"\"\"SVP interpolation with explicit memory cleanup.\"\"\"\n\n    fps_num = int(target_fps * 10000); fps_den = 10000\n    smoothfps_params = (\"{rate:{num:\" + str(fps_num) + \",den:\" + str(fps_den) + \",abs:true}, algo:\" + str(params['algo']) + \",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false}\")",
+                "replace": "def get_svp_gpuid():\n    import re, subprocess\n    target = os.environ.get('SVP_GPU_VENDOR', '').strip().lower()\n    if not target:\n        return 0\n    try:\n        out = subprocess.check_output(['clinfo', '-l'], text=True, stderr=subprocess.DEVNULL)\n    except Exception:\n        return 0\n    plat = None\n    for line in out.splitlines():\n        m_plat = re.match(r'^Platform #(\\d+):\\s*(.*)$', line)\n        if m_plat:\n            plat = int(m_plat.group(1)) if target in m_plat.group(2).lower() else None\n            continue\n        if plat is not None:\n            m_dev = re.search(r'Device #(\\d+):', line)\n            if m_dev:\n                return (plat + 1) * 10 + (int(m_dev.group(1)) + 1)\n    return 0\n\ndef interpolate_svp(clip, params, target_fps, out_clip=None):\n    \"\"\"SVP interpolation with explicit memory cleanup.\"\"\"\n\n    target_clip = out_clip if out_clip is not None else clip\n    fps_num = int(target_fps * 10000); fps_den = 10000\n    gpuid = get_svp_gpuid()\n    if gpuid:\n        print(f\"[svp_cinema] using OpenCL gpuid={gpuid} ({os.environ.get('SVP_GPU_VENDOR', '')})\", file=sys.stderr, flush=True)\n    smoothfps_params = (\"{gpuid:\" + str(gpuid) + \",rate:{num:\" + str(fps_num) + \",den:\" + str(fps_den) + \",abs:true}, algo:\" + str(params['algo']) + \",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false,fast:true}\")"
+            },
+            {
+                "search": "'super': \"{pel:1,scale:{up:0},gpu:1,full:false,rc:false}\",\n            'analyse': \"{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:250}]}\",",
+                "replace": "'super': \"{pel:1,scale:{up:0},gpu:1,full:false,rc:false,fast:true}\",\n            'analyse': \"{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:250}],fast:true}\","
+            },
+            {
+                "search": "'super': \"{pel:1,scale:{up:2},gpu:1,full:false,rc:false}\",\n            'analyse': \"{block:{w:\" + str(block_size) + \",overlap:2},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:250}]}\",",
+                "replace": "'super': \"{pel:1,scale:{up:2},gpu:1,full:false,rc:false,fast:true}\",\n            'analyse': \"{block:{w:\" + str(block_size) + \",overlap:2},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:250}],fast:true}\","
+            },
+            {
+                "search": "            result = interpolate_svp(processed_clip, svp_params, target_fps)",
+                "replace": "            out_clip = clip if clip.format.id in (vs.YUV420P10, vs.YUV420P16) else processed_clip\n            result = interpolate_svp(processed_clip, svp_params, target_fps, out_clip=out_clip)"
+            },
+            {
+                "search": "    super_clip = None; vectors = None; smooth = None\n    try:\n        super_clip = core.svp1.Super(clip, params['super'])\n        vectors = core.svp1.Analyse(super_clip[\"clip\"], super_clip[\"data\"], clip, params['analyse'])\n        smooth = core.svp2.SmoothFps(clip, super_clip[\"clip\"], super_clip[\"data\"], vectors[\"clip\"], vectors[\"data\"], smoothfps_params, src=clip, fps=src_fps)\n        smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)\n        smooth = core.std.SetFrameProp(smooth, prop=\"_InterpolationMethod\", data=\"SVP4-Cinema\")\n        return smooth\n    finally:\n        if super_clip is not None: del super_clip\n        if vectors is not None: del vectors\n        if smooth is not None: smooth = None\n        gc.collect(generation=2)  # Major GC for deep cleanup\n        force_memory_cleanup()",
+                "replace": "    def _run_svp(super_str, analyse_str):\n        super_clip = None; vectors = None; smooth = None\n        try:\n            super_clip = core.svp1.Super(clip, super_str)\n            vectors = core.svp1.Analyse(super_clip[\"clip\"], super_clip[\"data\"], clip, analyse_str)\n            smooth = core.svp2.SmoothFps(target_clip, super_clip[\"clip\"], super_clip[\"data\"], vectors[\"clip\"], vectors[\"data\"], smoothfps_params, src=target_clip, fps=src_fps)\n            smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)\n            smooth = core.std.SetFrameProp(smooth, prop=\"_InterpolationMethod\", data=\"SVP4-Cinema\")\n            return smooth\n        finally:\n            if super_clip is not None: del super_clip\n            if vectors is not None: del vectors\n            if smooth is not None: smooth = None\n            gc.collect(generation=2)  # Major GC for deep cleanup\n            force_memory_cleanup()\n\n    try:\n        return _run_svp(params['super'], params['analyse'])\n    except Exception as e:\n        print(f\"[svp_cinema] GPU init failed ({e!r}), retrying SVP on CPU\", file=sys.stderr, flush=True)\n        cpu_super = params['super'].replace(\"gpu:1\", \"gpu:0\")\n        cpu_analyse = params['analyse'].replace(\"overlap:1\", \"overlap:2\")\n        return _run_svp(cpu_super, cpu_analyse)"
+            },
+            {
+                "search": "2048",
+                "replace": "512"
+            },
+            {
+                "search": "first_frame = clip.get_frame(0)",
+                "replace": "first_frame = None # mpv forbids get_frame during init"
+            },
+            {
+                "search": "matrix_in = first_frame.props.get('_Matrix', 1)",
+                "replace": "matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1"
+            },
+            {
+                "search": "range_in = first_frame.props.get('_ColorRange', 1)",
+                "replace": "range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1"
+            },
+            {
+                "search": "mp.msg.warn(",
+                "replace": "print("
+            },
+            {
+                "search": "matrix_s=\"1\"",
+                "replace": "matrix_s=\"709\""
+            },
+            {
+                "search": "        except Exception as e:\n            try:",
+                "replace": "        except Exception as e:\n            print(\"[svp_cinema] try1 failed:\", repr(e), file=sys.stderr, flush=True)\n            try:"
+            },
+            {
+                "search": "            except Exception as e2:\n                try:",
+                "replace": "            except Exception as e2:\n                print(\"[svp_cinema] fallback2 failed:\", repr(e2), file=sys.stderr, flush=True)\n                try:"
+            },
+            {
+                "search": "                except Exception as e3:\n                    current_method",
+                "replace": "                except Exception as e3:\n                    print(\"[svp_cinema] fallback3 failed:\", repr(e3), file=sys.stderr, flush=True)\n                    current_method"
             }
         ]
     },

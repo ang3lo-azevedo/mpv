@@ -6,14 +6,11 @@ local function show_history()
     end
 end
 
--- Also show history automatically when a video finishes and mpv returns to idle state
-mp.register_event("idle", function()
-    mp.add_timeout(0.1, show_history)
-end)
-
--- If mpv exits idle mode (e.g. a link is pasted or file is dropped), instantly close the menu
+-- Show history when returning to idle, and close it as soon as playback starts
 mp.observe_property("idle-active", "bool", function(name, is_idle)
-    if is_idle == false then
+    if is_idle == true then
+        mp.add_timeout(0.1, show_history)
+    elseif is_idle == false then
         mp.commandv("script-message-to", "uosc", "close-menu", "memo-history")
         mp.commandv("script-message-to", "memo", "memo-clear")
     end

@@ -72,7 +72,7 @@ local config = {
     -- Behavior
     match_audio_to_video = false,  -- When true, prefer audio matching video track language
     use_forced_for_native = false, -- When true, select forced subs when audio matches their language
-    debug_logging = true
+    debug_logging = false
 }
 
 options.read_options(config, "smart_track_selector")

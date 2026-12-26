@@ -4,10 +4,9 @@
 # Tuned specifically to eliminate ghosting, haloing, and film-grain tracking artifacts.
 #
 # Key Differences from Anime Tuning:
-# - Disabled frame blending (blend:false) on motion vector failures to prevent double-image ghosting.
-# - Updated algorithm to algo:21 (Standard 1.5m motion vector estimation for realistic 3D motion/depth).
-# - Enabled half-pixel subpixel precision (pel:2) on 1080p content for hair, clothing, and texture tracking.
-# - Increased block overlap to overlap:2 (50%) to eliminate grid boundary artifacts around moving actors.
+# - Uses algo:23 for realistic 3D motion/depth.
+# - Keeps blend:true on scene cuts, pel:1 for speed.
+# - Increased block overlap to overlap:2 (50%) on 1080p to reduce grid boundary artifacts.
 # - Increased thsad threshold to 250 to prevent premature vector failure over film grain.
 
 import logging
@@ -24,7 +23,7 @@ import traceback
 # Config loader: reads script-opts/svp.conf placed next to this script in MPV config
 def load_config():
     cfg = {
-        'max_cache_size': 2048,   # MB default for 16GB machines
+        'max_cache_size': 512,    # MB default to avoid pushing mpv into swap
         'num_threads': 'auto',    # 'auto' or integer
         'DEBUG_OVERLAY': False
     }
@@ -70,6 +69,20 @@ config = load_config()
 
 # Apply to core
 core = vs.core
+_svp_plugin_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'svp-plugins'))
+for _ns, _candidates in (
+    ('svp1', ('libsvpflow1_vs.so', 'svpflow1_vs.dll', 'libsvpflow1_vs.dylib')),
+    ('svp2', ('libsvpflow2_vs.so', 'svpflow2_vs.dll', 'libsvpflow2_vs.dylib')),
+):
+    if not hasattr(core, _ns):
+        for _plugin in _candidates:
+            _plugin_path = os.path.join(_svp_plugin_dir, _plugin)
+            if os.path.isfile(_plugin_path):
+                try:
+                    core.std.LoadPlugin(path=_plugin_path)
+                    break
+                except Exception as _e:
+                    print(f"[svp_cinema] failed to load {_plugin_path}: {_e!r}", file=sys.stderr, flush=True)
 cpu = multiprocessing.cpu_count()
 
 # threads: 'auto' => half cores capped at 6; explicit int otherwise
@@ -87,9 +100,9 @@ core.num_threads = nt
 
 # cache size (MB) - clamp between 128MB and 16GB
 try:
-    mc = int(config.get('max_cache_size', 2048))
+    mc = int(config.get('max_cache_size', 512))
 except Exception:
-    mc = 2048
+    mc = 512
 mc = max(128, min(16384, mc))
 core.max_cache_size = mc
 
@@ -110,6 +123,8 @@ clip = video_in
 src_fps = container_fps if container_fps > 0.1 else 23.976
 if abs(src_fps - 23.810) < 0.01:
     src_fps = 23.976
+src_fps_frac = Fraction(src_fps).limit_denominator(1001)
+clip = core.std.AssumeFPS(clip, fpsnum=src_fps_frac.numerator, fpsden=src_fps_frac.denominator)
 
 def add_method_overlay(clip):
     """
@@ -141,8 +156,8 @@ def get_svp_params(clip):
     
     if mpix > 6:    # 4K+ content
         return {
-            'super': "{pel:1,scale:{up:0},gpu:1,full:false,rc:false}",
-            'analyse': "{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:250}]}",
+            'super': "{pel:1,scale:{up:0},gpu:1,full:false,rc:false,fast:true}",
+            'analyse': "{block:{overlap:0},main:{search:{coarse:{distance:-6,bad:{sad:2000}},type:2,distance:-6}},refine:[{thsad:250}],fast:true}",
             'algo': 23,
             'format': vs.YUV420P8,
             'resize_kernel': 'Bicubic'
@@ -150,8 +165,8 @@ def get_svp_params(clip):
     else:   # 1080p and below
         block_size = calculate_optimal_block_size(width)
         return {
-            'super': "{pel:1,scale:{up:2},gpu:1,full:false,rc:false}",
-            'analyse': "{block:{w:" + str(block_size) + ",overlap:2},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:250}]}",
+            'super': "{pel:1,scale:{up:2},gpu:1,full:false,rc:false,fast:true}",
+            'analyse': "{block:{w:" + str(block_size) + ",overlap:2},main:{search:{coarse:{distance:-10,bad:{sad:1800}},type:2,distance:-10}},refine:[{thsad:250}],fast:true}",
             'algo': 23,
             'format': vs.YUV420P8,
             'resize_kernel': 'Spline36'
@@ -165,11 +180,11 @@ def prepare_clip_svp(clip, params):
         matrix_in = 1
         range_in = 1
         try:
-            first_frame = clip.get_frame(0)
-            matrix_in = first_frame.props.get('_Matrix', 1)
-            range_in = first_frame.props.get('_ColorRange', 1)
+            first_frame = None # mpv forbids get_frame during init
+            matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1
+            range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1
         except Exception as e:
-            mp.msg.warn("Prop access error in prepare_clip_svp: " + str(e) + " - using defaults")
+            print("Prop access error in prepare_clip_svp: " + str(e) + " - using defaults")
         finally:
             if first_frame is not None:
                 del first_frame
@@ -188,26 +203,60 @@ def prepare_clip_svp(clip, params):
     clip = core.std.SetFrameProp(clip, prop="_Primaries", intval=1)
     return clip
 
-def interpolate_svp(clip, params, target_fps):
+def get_svp_gpuid():
+    import re, subprocess
+    target = os.environ.get('SVP_GPU_VENDOR', '').strip().lower()
+    if not target:
+        return 0
+    try:
+        out = subprocess.check_output(['clinfo', '-l'], text=True, stderr=subprocess.DEVNULL)
+    except Exception:
+        return 0
+    plat = None
+    for line in out.splitlines():
+        m_plat = re.match(r'^Platform #(\d+):\s*(.*)$', line)
+        if m_plat:
+            plat = int(m_plat.group(1)) if target in m_plat.group(2).lower() else None
+            continue
+        if plat is not None:
+            m_dev = re.search(r'Device #(\d+):', line)
+            if m_dev:
+                return (plat + 1) * 10 + (int(m_dev.group(1)) + 1)
+    return 0
+
+def interpolate_svp(clip, params, target_fps, out_clip=None):
     """SVP interpolation with explicit memory cleanup."""
 
+    target_clip = out_clip if out_clip is not None else clip
     fps_num = int(target_fps * 10000); fps_den = 10000
-    smoothfps_params = ("{rate:{num:" + str(fps_num) + ",den:" + str(fps_den) + ",abs:true}, algo:" + str(params['algo']) + ",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false}")
+    gpuid = get_svp_gpuid()
+    if gpuid:
+        print(f"[svp_cinema] using OpenCL gpuid={gpuid} ({os.environ.get('SVP_GPU_VENDOR', '')})", file=sys.stderr, flush=True)
+    smoothfps_params = ("{gpuid:" + str(gpuid) + ",rate:{num:" + str(fps_num) + ",den:" + str(fps_den) + ",abs:true}, algo:" + str(params['algo']) + ",mask:{area:100,cover:80}, scene:{mode:3,blend:true,limits:{m1:1200,m2:2400,scene:3600,zero:100,blocks:35}}, block:false,fast:true}")
     
-    super_clip = None; vectors = None; smooth = None
+    def _run_svp(super_str, analyse_str):
+        super_clip = None; vectors = None; smooth = None
+        try:
+            super_clip = core.svp1.Super(clip, super_str)
+            vectors = core.svp1.Analyse(super_clip["clip"], super_clip["data"], clip, analyse_str)
+            smooth = core.svp2.SmoothFps(target_clip, super_clip["clip"], super_clip["data"], vectors["clip"], vectors["data"], smoothfps_params, src=target_clip, fps=src_fps)
+            smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)
+            smooth = core.std.SetFrameProp(smooth, prop="_InterpolationMethod", data="SVP4-Cinema")
+            return smooth
+        finally:
+            if super_clip is not None: del super_clip
+            if vectors is not None: del vectors
+            if smooth is not None: smooth = None
+            gc.collect(generation=2)  # Major GC for deep cleanup
+            force_memory_cleanup()
+
     try:
-        super_clip = core.svp1.Super(clip, params['super'])
-        vectors = core.svp1.Analyse(super_clip["clip"], super_clip["data"], clip, params['analyse'])
-        smooth = core.svp2.SmoothFps(clip, super_clip["clip"], super_clip["data"], vectors["clip"], vectors["data"], smoothfps_params, src=clip, fps=src_fps)
-        smooth = core.std.AssumeFPS(smooth, fpsnum=fps_num, fpsden=fps_den)
-        smooth = core.std.SetFrameProp(smooth, prop="_InterpolationMethod", data="SVP4-Cinema")
-        return smooth
-    finally:
-        if super_clip is not None: del super_clip
-        if vectors is not None: del vectors
-        if smooth is not None: smooth = None
-        gc.collect(generation=2)  # Major GC for deep cleanup
-        force_memory_cleanup()
+        return _run_svp(params['super'], params['analyse'])
+    except Exception as e:
+        print(f"[svp_cinema] GPU init failed ({e!r}), retrying SVP on CPU", file=sys.stderr, flush=True)
+        cpu_super = params['super'].replace("gpu:1", "gpu:0")
+        cpu_analyse = params['analyse'].replace("overlap:1", "overlap:2")
+        return _run_svp(cpu_super, cpu_analyse)
 
 ###########-=MVTOOLS FALLBACK FUNCTIONS=-###########
 
@@ -229,11 +278,11 @@ def interpolate_mvtools(clip, target_fps):
         matrix_in = 1
         range_in = 1
         try:
-            first_frame = clip.get_frame(0)
-            matrix_in = first_frame.props.get('_Matrix', 1)
-            range_in = first_frame.props.get('_ColorRange', 1)
+            first_frame = None # mpv forbids get_frame during init
+            matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1
+            range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1
         except Exception as e:
-            mp.msg.warn("Prop access error in interpolate_mvtools: " + str(e) + " - using defaults")
+            print("Prop access error in interpolate_mvtools: " + str(e) + " - using defaults")
         finally:
             if first_frame is not None:
                 del first_frame
@@ -312,21 +361,23 @@ def process_interpolation(clip):
         try:
             svp_params = get_svp_params(clip)
             processed_clip = prepare_clip_svp(clip, svp_params)
-            result = interpolate_mvtools(clip, target_fps)
+            out_clip = clip if clip.format.id in (vs.YUV420P10, vs.YUV420P16) else processed_clip
+            result = interpolate_svp(processed_clip, svp_params, target_fps, out_clip=out_clip)
             current_method = "SVP (Final)"
             return result
             
         except Exception as e:
+            print("[svp_cinema] try1 failed:", repr(e), file=sys.stderr, flush=True)
             try:
                 first_frame = None
                 matrix_in = 1
                 range_in = 1
                 try:
-                    first_frame = clip.get_frame(0)
-                    matrix_in = first_frame.props.get('_Matrix', 1)
-                    range_in = first_frame.props.get('_ColorRange', 1)
+                    first_frame = None # mpv forbids get_frame during init
+                    matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1
+                    range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1
                 except Exception as e:
-                    mp.msg.warn("Prop access error in fallback: " + str(e) + " - using defaults")
+                    print("Prop access error in fallback: " + str(e) + " - using defaults")
                 finally:
                     if first_frame is not None:
                         del first_frame
@@ -346,23 +397,24 @@ def process_interpolation(clip):
                 return result
                 
             except Exception as e2:
+                print("[svp_cinema] fallback2 failed:", repr(e2), file=sys.stderr, flush=True)
                 try:
                     first_frame = None
                     matrix_in = 1
                     range_in = 1
                     try:
-                        first_frame = clip.get_frame(0)
-                        matrix_in = first_frame.props.get('_Matrix', 1)
-                        range_in = first_frame.props.get('_ColorRange', 1)
+                        first_frame = None # mpv forbids get_frame during init
+                        matrix_in = first_frame.props.get('_Matrix', 1) if first_frame else 1
+                        range_in = first_frame.props.get('_ColorRange', 1) if first_frame else 1
                     except Exception as e:
-                        mp.msg.warn("Prop access error in safest fallback: " + str(e) + " - using defaults")
+                        print("Prop access error in safest fallback: " + str(e) + " - using defaults")
                     finally:
                         if first_frame is not None:
                             del first_frame
                     
                     if clip.format != vs.YUV420P8:
                         # --- FINAL ENHANCEMENT: Added high-quality dithering ---
-                        safe_clip = core.resize.Bicubic(clip, format=vs.YUV420P8, matrix_in=matrix_in, matrix_s="1", range_in=range_in, range_s="limited", chromaloc_in_s="left", chromaloc_s="left", dither_type="ordered")
+                        safe_clip = core.resize.Bicubic(clip, format=vs.YUV420P8, matrix_in=matrix_in, matrix_s="709", range_in=range_in, range_s="limited", chromaloc_in_s="left", chromaloc_s="left", dither_type="ordered")
                     else:
                         safe_clip = clip
                     
@@ -375,6 +427,7 @@ def process_interpolation(clip):
                     return result
                     
                 except Exception as e3:
+                    print("[svp_cinema] fallback3 failed:", repr(e3), file=sys.stderr, flush=True)
                     current_method = "FAILED - Original"
                     return clip
     finally:

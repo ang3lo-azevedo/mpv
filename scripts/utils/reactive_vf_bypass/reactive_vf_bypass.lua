@@ -37,7 +37,7 @@ local DEBOUNCE_THRESHOLD = 0.2  -- Ignore seeks within 200ms of previous (preven
 -- Configuration (Hardcoded for performance)
 local TARGET_LABEL = "SVP"
 local TARGET_NAME = "vapoursynth"
-local RESTORE_DELAY = 1.0
+local RESTORE_DELAY = 0.35
 
 -- Helper: Get normalized VF property
 local function get_vf()

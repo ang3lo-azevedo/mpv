@@ -69,6 +69,11 @@ function load_conf_from_path(path)
     end
 end
 
+-- Get the mpv directory path
+local mpv_dir = mp.command_native({"expand-path", "~~/"})
+local conf_dir = utils.join_path(mpv_dir, "conf")
+local scripts_dir = utils.join_path(mpv_dir, "scripts")
+
 --[[
 * Scan a directory recursively and organize files by type
 * @param dir The directory to scan
@@ -97,12 +102,10 @@ function scan_dir(dir)
                 else
                     table.insert(regular_confs, path)
                 end
-            elseif file:match("%.lua$") then
-                -- Exclude 'load-subdirs' self-loading and 'modules/' subdirectories used by some scripts (like notify_skip)
+            elseif file:match("%.lua$") and dir ~= scripts_dir then
+                -- mpv already loads top-level scripts/*.lua, skip helper subdirectories
                 if file ~= "main.lua" or not path:match("[/\\]load%-subdirs[/\\]") then
-                    if not path:match("[/\\]modules[/\\]") and not path:match("[/\\]elements[/\\]") and not path:match("[/\\]lib[/\\]") and not path:match("[/\\]script%-opts[/\\]") and not path:match("[/\\]imgs[/\\]") then
-                        -- Also skip if this is a directory script that MPV already loaded (top-level folders with main.lua)
-                        -- For safety, just don't load anything but main.lua if the folder has a main.lua
+                    if not path:match("[/\\]modules[/\\]") and not path:match("[/\\]elements[/\\]") and not path:match("[/\\]lib[/\\]") and not path:match("[/\\]lua[/\\]") and not path:match("[/\\]script%-opts[/\\]") and not path:match("[/\\]imgs[/\\]") then
                         print("FOUND SCRIPT: " .. path); table.insert(script_files, path)
                     end
                 end
@@ -110,11 +113,6 @@ function scan_dir(dir)
         end
     end
 end
-
--- Get the mpv directory path
-local mpv_dir = mp.command_native({"expand-path", "~~/"})
-local conf_dir = utils.join_path(mpv_dir, "conf")
-local scripts_dir = utils.join_path(mpv_dir, "scripts")
 
 msg.info("Scanning directories: " .. conf_dir .. " and " .. scripts_dir)
 
