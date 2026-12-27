@@ -23,6 +23,7 @@ local JOINER = "\239\187\191"
 local deps
 local osd = mp.create_osd_overlay("ass-events")
 local state = { active = false }
+local applying = false
 -- Search results by query. Outlives the overlay, so reopening it or retyping costs nothing.
 local memo = {}
 
@@ -80,7 +81,7 @@ local function render()
         return
     end
     local width, height = mp.get_osd_size()
-    if not width or width == 0 or height == 0 then
+    if width == 0 or height == 0 then
         return
     end
 
@@ -91,7 +92,7 @@ local function render()
             escape(info.anime_name or "Unknown"),
             info.anime_id or "?",
             info.episode or "?",
-            info.current_status or "CURRENT"
+            info.anime_id and (info.current_status or "not on your list") or "?"
         )
 
     local lines = {}
@@ -135,8 +136,8 @@ local function render()
 end
 
 local function extract_id(text)
-    text = text:match("^%s*(.-)%s*$")
-    return text:match("anilist%.co/anime/(%d+)") or text:match("^(%d+)$")
+    local id = tonumber(text:match("anilist%.co/anime/(%d+)") or text:match("^(%d+)$"))
+    return id and id > 0 and id or nil
 end
 
 local function key_of(text)
@@ -146,9 +147,6 @@ end
 -- Work out what the search box offers for its text. Only a title long enough and not seen before
 -- costs a request; one request at a time, and a finished one re-checks what was typed meanwhile.
 local function refresh()
-    if not state.active then
-        return
-    end
     local text = key_of(state.query)
     local anilist_id = extract_id(text)
     state.error = nil
@@ -156,7 +154,7 @@ local function refresh()
     if text == "" then
         state.results = state.detected
     elseif anilist_id then
-        state.results = { { id = tonumber(anilist_id), title = "AniList ID " .. anilist_id } }
+        state.results = { { id = anilist_id, title = "AniList ID " .. anilist_id } }
     elseif memo[text] then
         state.results = memo[text]
     else
@@ -174,14 +172,10 @@ local function refresh()
                     return
                 end
                 state.inflight = false
-                if not found and state.active and key_of(state.query) == text then
-                    state.error = response.message
-                end
-                if state.active and not state.timer:is_enabled() and key_of(state.query) ~= text then
+                if key_of(state.query) == text then
+                    state.results, state.error = found or {}, not found and response.message or nil
+                elseif state.active and not state.timer:is_enabled() then
                     return refresh()
-                end
-                if state.active and key_of(state.query) == text then
-                    state.results = memo[text] or {}
                 end
                 render()
             end)
@@ -243,9 +237,10 @@ local function clear_field()
 end
 
 local function paste()
-    -- mpv 0.40+ can read the clipboard itself
+    -- mpv 0.40+ can read the clipboard itself, and from 0.42 on some platforms only once told to update it
+    mp.command_native({ "update-clipboard", "text" }, true)
     local text = mp.get_property("clipboard/text")
-    if text then
+    if text and text ~= "" then
         return append((text:gsub("[\r\n]+$", "")))
     end
 
@@ -294,7 +289,7 @@ local function submit()
     local episode
     if state.episode ~= "" then
         episode = tonumber(state.episode)
-        if not episode or episode < 1 then
+        if episode < 1 then
             return mp.osd_message("Episode override must be a positive number.", 2)
         end
     end
@@ -311,7 +306,7 @@ local function submit()
             )
         end
         -- Only what was typed is sent; a score read for the detected anime isn't copied to another one.
-        if picked.id ~= (state.info or {}).anime_id or value ~= state.score_loaded then
+        if picked.id ~= state.info.anime_id or value ~= state.score_loaded then
             score = value
         end
     end
@@ -326,7 +321,9 @@ local function submit()
     close()
     mp.osd_message("Applying correction...", 2)
 
+    applying = true
     deps.backend.call("correct", { info = info, correction = correction }, function(response)
+        applying = false
         if response.ok and response.info and generation == deps.generation() then
             deps.set_info(response.info)
         end
@@ -382,7 +379,7 @@ end
 
 -- The score is read for the detected anime in the user's score format.
 local function load_score(info)
-    if not (info and info.anime_id) then
+    if not info then
         return
     end
     local requested_by = state
@@ -410,13 +407,11 @@ local function prefill(info)
     state.info, state.loading = info, false
     load_score(info)
     if info then
-        state.detected = info.anime_id
-                and { { id = info.anime_id, title = info.anime_name, status = info.current_status } }
-            or {}
+        state.detected = { { id = info.anime_id, title = info.anime_name, status = info.current_status } }
         if state.query == "" then
             state.results = state.detected
         end
-        state.episode = state.episode ~= "" and state.episode or tostring(info.episode or "")
+        state.episode = state.episode ~= "" and state.episode or tostring(info.episode)
         if not state.status_changed then
             state.status_index = status_index(info.current_status)
         end
@@ -438,12 +433,10 @@ local function open()
         status_index = 1,
         status_changed = false,
         score = "",
-        score_loaded = 0,
         score_edited = false,
     }
 
-    state.timer = mp.add_timeout(DEBOUNCE, refresh)
-    state.timer:kill()
+    state.timer = mp.add_timeout(DEBOUNCE, refresh, true)
 
     bind("ESC", close)
     bind("ENTER", submit)
@@ -458,18 +451,30 @@ local function open()
     bind("DEL", clear_field)
     bind("Ctrl+v", paste)
     bind("any_unicode", function(event)
-        local text = event and event.key_text or ""
-        if (event.event == "down" or event.event == "repeat") and text ~= "" and not text:find("[\r\n]") then
+        local text = event.key_text or ""
+        -- "press" is text from the terminal or an input method
+        if event.event ~= "up" and text ~= "" and not text:find("[\r\n]") then
             append(text)
         end
     end, { repeatable = true, complex = true })
 
     render()
+    local opened = state
     deps.ensure_info(function(info)
-        if state.active then
+        if state == opened and state.active then
             prefill(info)
         end
     end)
+end
+
+-- Whether a correction is on its way to AniList.
+function M.applying()
+    return applying
+end
+
+-- Whether the user is correcting the current file, so its detection may be wrong.
+function M.correcting()
+    return applying or (state.active and state.generation == deps.generation())
 end
 
 -- deps: backend, notify(response, manual), ensure_info(callback), generation(), set_info(info)
