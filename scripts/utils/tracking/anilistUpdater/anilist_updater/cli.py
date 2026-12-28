@@ -2,6 +2,7 @@
 
 import json
 import logging
+import os
 import sys
 from typing import Any
 
@@ -31,8 +32,6 @@ def _run(request: dict[str, Any]) -> Outcome:
         case "info":
             return service.info(path)
         case "update":
-            if info is None:
-                raise SkipUpdate("Anime info not loaded yet.")
             return service.update(path, info)
         case "correct":
             return service.correct(path, info, Correction.from_dict(request["correction"]))
@@ -48,10 +47,12 @@ def handle(request: dict[str, Any]) -> dict[str, Any]:
     """Run a request and describe the result.
 
     Args:
-        request (dict[str, Any]): `action`, `path`, `options` and, per action, `info` or `correction`.
+        request (dict[str, Any]): `action`, `path`, `options` and, per action, `info`, `correction`, `query` or
+            `anime_id`.
 
     Returns:
-        dict[str, Any]: `ok`, `kind` ("success", "skip" or "error"), `message` and the new `info`.
+        dict[str, Any]: `ok`, `kind` ("success", "skip" or "error"), `message`, the new `info`, and the `results` of
+            a search or the `score` read.
     """
     try:
         outcome = _run(request)
@@ -77,7 +78,9 @@ def main() -> None:
     logging.basicConfig(stream=sys.stderr, level=logging.INFO, format="%(message)s")
 
     try:
-        request = json.loads(sys.argv[1] if len(sys.argv) > 1 else sys.stdin.buffer.read())
+        # A path that isn't UTF-8 couldn't be written to the response or the cache
+        argument = os.fsencode(sys.argv[1]).decode("utf-8", "replace") if len(sys.argv) > 1 else None
+        request = json.loads(sys.stdin.buffer.read() if argument is None else argument)
     except ValueError:
         response = _failure("error", "Invalid request.")
     else:

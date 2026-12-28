@@ -4,9 +4,10 @@
 # Tuned specifically to eliminate ghosting, haloing, and film-grain tracking artifacts.
 #
 # Key Differences from Anime Tuning:
-# - Uses algo:23 for realistic 3D motion/depth.
-# - Keeps blend:true on scene cuts, pel:1 for speed.
-# - Increased block overlap to overlap:2 (50%) on 1080p to reduce grid boundary artifacts.
+# - Disabled frame blending (blend:false) on motion vector failures to prevent double-image ghosting.
+# - Updated algorithm to algo:21 (Standard 1.5m motion vector estimation for realistic 3D motion/depth).
+# - Enabled half-pixel subpixel precision (pel:2) on 1080p content for hair, clothing, and texture tracking.
+# - Increased block overlap to overlap:2 (50%) to eliminate grid boundary artifacts around moving actors.
 # - Increased thsad threshold to 250 to prevent premature vector failure over film grain.
 
 import logging
@@ -23,7 +24,7 @@ import traceback
 # Config loader: reads script-opts/svp.conf placed next to this script in MPV config
 def load_config():
     cfg = {
-        'max_cache_size': 512,    # MB default to avoid pushing mpv into swap
+        'max_cache_size': 512,   # MB default for 16GB machines
         'num_threads': 'auto',    # 'auto' or integer
         'DEBUG_OVERLAY': False
     }

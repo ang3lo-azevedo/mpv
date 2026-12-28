@@ -8,7 +8,7 @@ local M = {}
 
 local CONF_NAME = "anilistUpdater.conf"
 
-M.script_dir = (debug.getinfo(1, "S").source:match("^@?(.*[/\\])[^/\\]+[/\\]") or "./")
+M.script_dir = mp.get_script_directory()
 
 local CONF_HEADER = [[# anilistUpdater Configuration
 # For detailed explanations of all available options, see:
@@ -90,7 +90,12 @@ end
 
 local function coerce(default, raw)
     if type(default) == "boolean" then
-        return raw == "yes" or raw == "true"
+        local values = { yes = true, ["true"] = true, no = false, ["false"] = false }
+        if values[raw] == nil then
+            msg.warn(CONF_NAME .. ": '" .. raw .. "' is neither yes nor no, using the default.")
+            return default
+        end
+        return values[raw]
     elseif type(default) == "number" then
         return tonumber(raw) or default
     end
@@ -116,9 +121,11 @@ end
 
 local function parse_directories(value)
     local directories = {}
-    for entry in tostring(value):gmatch("[^,;]+") do
-        local dir = entry:gsub("^%s+", ""):gsub("%s+$", ""):gsub("['\"]", "")
-        directories[#directories + 1] = normalize(mp.command_native({ "expand-path", dir }))
+    for entry in value:gmatch("[^,;]+") do
+        local dir = entry:match("^%s*(.-)%s*$"):gsub("^(['\"])(.*)%1$", "%2")
+        if dir ~= "" then
+            directories[#directories + 1] = normalize(expand(dir))
+        end
     end
     return directories
 end

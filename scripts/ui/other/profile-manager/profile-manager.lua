@@ -336,7 +336,6 @@ local function apply_tonemapping()
     mp.set_property("tone-mapping", "spline") -- [Local Override] Developer-recommended for gpu-next       -- Balanced, good highlight roll-off
     mp.set_property("tone-mapping-param", "0.5")      -- Adjust highlight compression
     mp.set_property("gamut-mapping-mode", "perceptual")
-    mp.set_property("tone-mapping-mode", "hybrid")
     
     -- Dynamic peak detection for scene-by-scene adjustments
     mp.set_property("hdr-compute-peak", "yes")        -- Analyze HDR signal
@@ -447,6 +446,7 @@ local function apply_visual_settings(profile_name, icc_enabled, is_hdr_passthrou
         mp.set_property("icc-profile-auto", "yes")
         log("[Visuals] ICC Profile: Validated Auto")
     else
+        mp.set_property("icc-profile-auto", "no")
         mp.set_property("icc-profile", "") -- Clears it (sRGB/Monitor Native)
         local reason = is_hdr_passthrough and "Forced OFF (HDR Passthrough)" or "OFF"
         log("[Visuals] ICC Profile: " .. reason)

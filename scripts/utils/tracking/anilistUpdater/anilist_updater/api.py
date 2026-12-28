@@ -107,17 +107,26 @@ def media_title(media: dict[str, Any]) -> str | None:
 
 
 def _error_message(error: "urllib.error.HTTPError") -> str:
+    import http.client  # ruff: ignore[import-outside-top-level]
+
     try:
         message = json.load(error)["errors"][0]["message"]
-    except (ValueError, KeyError, IndexError, TypeError):
-        message = str(error.reason)
+    except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError):
+        message = None
+    message = message or str(error.reason)
     if error.code == 429:
         message += f" (retry in {error.headers.get('Retry-After', '?')}s)"
     return message
 
 
+def _refusal(message: str, status: int | None) -> AniListError:
+    if message == "Invalid token":
+        return AniListError(message, 401)
+    return AniListError(message, status, retryable=status in {403, 429} or (status or 0) >= 500)
+
+
 class AniListClient:
-    """The three AniList operations the updater needs."""
+    """The AniList operations the updater needs."""
 
     def __init__(self, token: str | None) -> None:
         """Create a client; without a token only public data is readable."""
@@ -129,12 +138,13 @@ class AniListClient:
 
     @classmethod
     def from_token_file(cls, path: Path = TOKEN_PATH) -> Self:
-        """Read the token from the first line of `path`."""
+        """Read the token from `path`, also when Notepad or PowerShell saved it with a byte order mark or as UTF-16."""
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            raw = path.read_bytes()
         except OSError:
             return cls(None)
-        return cls(lines[0].strip() if lines else None)
+        words = raw.decode("utf-16" if raw[:2] in {b"\xff\xfe", b"\xfe\xff"} else "ascii", "ignore").split()
+        return cls(words[0] if words else None)
 
     def _post(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
         # Imported here: a cache hit never gets this far, and they are a quarter of the start-up time.
@@ -157,20 +167,28 @@ class AniListClient:
             with urllib.request.urlopen(request, timeout=TIMEOUT) as response:  # ruff: ignore[suspicious-url-open-usage]
                 payload = json.load(response)
         except urllib.error.HTTPError as e:
-            message = _error_message(e)
-            if message == "Invalid token":
-                raise AniListError(message, 401) from e
-            raise AniListError(message, e.code, retryable=e.code in {403, 429} or e.code >= 500) from e
+            raise _refusal(_error_message(e), e.code) from e
         except (OSError, http.client.HTTPException) as e:
             raise AniListError(f"Couldn't reach AniList: {e}", retryable=True) from e
         except ValueError as e:
             raise AniListError("AniList sent an unreadable response.", retryable=True) from e
 
+        payload = payload if isinstance(payload, dict) else {}
         if errors := payload.get("errors"):
-            raise AniListError(errors[0].get("message", "Unknown error"))
-        if "data" not in payload:
+            raise _refusal(errors[0].get("message", "Unknown error"), errors[0].get("status"))
+        data = payload.get("data")
+        if not data or None in data.values():
             raise AniListError("AniList sent an unreadable response.", retryable=True)
-        return payload["data"]
+        return data
+
+    def require_token(self) -> None:
+        """Raise an `AniListError` if there is no token, as the user's list can't be read or changed without one.
+
+        Raises:
+            AniListError: If there is no token.
+        """
+        if not self._token:
+            raise AniListError("No AniList token found. Put it in anilistToken.txt.", 401)
 
     def prefetch(self, searches: list[tuple[str, int | None]], formats: list[str]) -> None:
         """Run the searches not made yet in one request, for `search` and `related` to answer from.
@@ -282,12 +300,8 @@ class AniListClient:
 
         Returns:
             dict[str, Any]: The saved entry's `status` and `progress`.
-
-        Raises:
-            AniListError: If there is no token, or the request fails.
         """
-        if not self._token:
-            raise AniListError("No AniList token found. Put it in anilistToken.txt.", 401)
+        self.require_token()
         variables = {"mediaId": anime_id, "status": status, "progress": progress, "score": score}
         variables = {k: v for k, v in variables.items() if v is not None}
         return self._post(_SAVE_ENTRY, variables)["SaveMediaListEntry"]

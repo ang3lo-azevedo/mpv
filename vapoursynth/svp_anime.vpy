@@ -28,7 +28,7 @@ import traceback
 # Config loader: reads script-opts/svp.conf placed next to this script in MPV config
 def load_config():
     cfg = {
-        'max_cache_size': 512,    # MB default to avoid pushing mpv into swap
+        'max_cache_size': 512,   # MB default for 16GB machines
         'num_threads': 'auto',    # 'auto' or integer
         'DEBUG_OVERLAY': False
     }
