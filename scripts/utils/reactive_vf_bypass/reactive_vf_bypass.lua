@@ -268,6 +268,11 @@ end)
 -- Flag to ignore the next seek (external request)
 local ignore_next_seek = false
 
+-- Re-enabling SVP makes mpv seek several times by itself. Those must not count
+-- as new seeks, or SVP would be disabled and restored in a loop.
+local SETTLE_TIME = 1.0
+local settle_until = 0
+
 mp.register_script_message("bypass-ignore-seek", function()
     ignore_next_seek = true
     mp.msg.verbose("Received request to ignore next seek")
@@ -283,6 +288,11 @@ mp.register_event("seek", function()
     end
 
     local current_time = mp.get_time()
+
+    if current_time < settle_until then
+        mp.msg.verbose("[SEEK PHASE] Seek ignored - SVP was just restored")
+        return
+    end
     
     -- Debounce: Ignore rapid successive seeks to prevent infinite loops
     if current_time - last_seek_time < DEBOUNCE_THRESHOLD then
@@ -373,6 +383,7 @@ mp.register_event("seek", function()
             if target_filter then
                 mp.msg.verbose("[RESTORE PHASE] Restoring SVP chain after seek")
                 -- TOGGLE LOGIC: Enable the filter
+                settle_until = mp.get_time() + SETTLE_TIME
                 target_filter.enabled = true
                 mp.set_property_native("vf", restore_vf_chain)
                 

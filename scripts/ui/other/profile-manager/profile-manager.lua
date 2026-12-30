@@ -291,7 +291,6 @@ local function apply_svp_sync_policy(active)
         mp.set_property("hwdec", has_dri and "vaapi-copy" or "auto-copy")
         mp.set_property("hr-seek-framedrop", "no")
         mp.set_property("video-latency-hacks", "yes")
-        mp.set_property("mc", "0")
         mp.set_property("autosync", "30")
         mp.set_property("vd-queue-enable", "yes")
         mp.set_property("vd-queue-max-bytes", "256MiB")
@@ -302,7 +301,6 @@ local function apply_svp_sync_policy(active)
         mp.set_property("hwdec", has_dri and "vaapi" or "auto")
         mp.set_property("hr-seek-framedrop", "yes")
         mp.set_property("video-latency-hacks", "no")
-        mp.set_property("mc", "-1")
         mp.set_property("autosync", "0")
         mp.set_property("vd-queue-enable", "no")
         log("SVP Engine Inactive: restored default mpv playback baseline")
@@ -336,6 +334,7 @@ local function apply_tonemapping()
     mp.set_property("tone-mapping", "spline") -- [Local Override] Developer-recommended for gpu-next       -- Balanced, good highlight roll-off
     mp.set_property("tone-mapping-param", "0.5")      -- Adjust highlight compression
     mp.set_property("gamut-mapping-mode", "perceptual")
+    mp.set_property("tone-mapping-mode", "hybrid")
     
     -- Dynamic peak detection for scene-by-scene adjustments
     mp.set_property("hdr-compute-peak", "yes")        -- Analyze HDR signal
@@ -446,7 +445,6 @@ local function apply_visual_settings(profile_name, icc_enabled, is_hdr_passthrou
         mp.set_property("icc-profile-auto", "yes")
         log("[Visuals] ICC Profile: Validated Auto")
     else
-        mp.set_property("icc-profile-auto", "no")
         mp.set_property("icc-profile", "") -- Clears it (sRGB/Monitor Native)
         local reason = is_hdr_passthrough and "Forced OFF (HDR Passthrough)" or "OFF"
         log("[Visuals] ICC Profile: " .. reason)
